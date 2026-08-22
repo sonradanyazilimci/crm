@@ -1,0 +1,59 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() { return request.auth != null; }
+    function myProfile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function isActive() { return isSignedIn() && myProfile().data.aktif != false; }
+    function isAdmin() { return isSignedIn() && myProfile().data.rol == 'admin'; }
+
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /leads/{leadId} {
+      allow read, create, update: if isActive();
+      allow delete: if false; // silme her zaman "silindi" alanı ile soft-delete olarak yapılır
+
+      match /callLogs/{logId} {
+        allow read, create: if isActive();
+        allow update, delete: if false;
+      }
+      match /notes/{noteId} {
+        allow read, create: if isActive();
+        allow update, delete: if false;
+      }
+    }
+
+    // collectionGroup(db, 'callLogs') sorguları (dashboard istatistikleri) için
+    // üst seviye bir match kuralı da gereklidir; leads/{id}/callLogs altındaki
+    // nested kural tek başına collectionGroup sorgularını yetkilendirmez.
+    match /{path=**}/callLogs/{logId} {
+      allow read: if isActive();
+    }
+
+    match /tags/{tagId} {
+      allow read: if isActive();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /reminders/{id} {
+      allow read, create, update, delete: if isActive();
+    }
+
+    match /dncList/{phone} {
+      allow read, create: if isActive();
+      allow update, delete: if isAdmin();
+    }
+
+    match /consentRecords/{id} {
+      allow read, create: if isActive();
+      allow update, delete: if isAdmin();
+    }
+
+    match /activityLog/{id} {
+      allow read, create: if isActive();
+      allow update, delete: if false; // denetim kaydı değiştirilemez/silinemez
+    }
+  }
+}
